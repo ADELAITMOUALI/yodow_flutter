@@ -4,9 +4,11 @@
 // Fetches video/playlist metadata and downloads the best available stream.
 
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'package:yodow/services/storage_helper_service.dart';
 
 import '../models/download_item.dart';
 
@@ -26,6 +28,16 @@ class DownloaderService {
 
   static bool isPlaylistUrl(String url) =>
       url.contains('playlist?list=') || url.contains('&list=');
+
+  static String? extractVideoId(String url) {
+    if (isPlaylistUrl(url)) return null;
+    final exp = RegExp(r'(?:v=|/)([0-9A-Za-z_-]{11})(?:\?|&|/|$)');
+    final match = exp.firstMatch(url);
+    if (match != null) {
+      return match.group(1);
+    }
+    return null;
+  }
 
   // ── Metadata fetch ────────────────────────────────────────────────────────
 
@@ -48,7 +60,12 @@ class DownloaderService {
       );
     }
 
-    final videoId = VideoId(url);
+    final extractedId = extractVideoId(url);
+    if (extractedId == null) {
+      throw Exception('Could not extract video ID from URL');
+    }
+    
+    final videoId = VideoId(extractedId);
     final video   = await _yt.videos.get(videoId);
     return VideoInfo(
       id:          video.id.value,
@@ -69,6 +86,7 @@ class DownloaderService {
     required String downloadPath,
     required ProgressCallback onProgress,
     required StatusCallback   onStatus,
+    bool audioOnly = false,
   }) async {
     if (isPlaylistUrl(url)) {
       await _downloadPlaylist(
@@ -76,13 +94,20 @@ class DownloaderService {
         downloadPath: downloadPath,
         onProgress: onProgress,
         onStatus: onStatus,
+        audioOnly: audioOnly,
       );
     } else {
+      final extractedId = extractVideoId(url);
+      if (extractedId == null) {
+        onStatus(url, DownloadStatus.error);
+        return;
+      }
       await _downloadSingle(
-        videoId: VideoId(url),
+        videoId: VideoId(extractedId),
         downloadPath: downloadPath,
         onProgress: onProgress,
         onStatus: onStatus,
+        audioOnly: audioOnly,
       );
     }
   }
@@ -92,6 +117,7 @@ class DownloaderService {
     required String downloadPath,
     required ProgressCallback onProgress,
     required StatusCallback   onStatus,
+    bool audioOnly = false,
   }) async {
     final playlistId = PlaylistId(url);
     final playlist   = await _yt.playlists.get(playlistId);
@@ -108,6 +134,7 @@ class DownloaderService {
         onProgress: onProgress,
         onStatus: onStatus,
         titleOverride: video.title,
+        audioOnly: audioOnly,
       );
     }
   }
@@ -118,6 +145,7 @@ class DownloaderService {
     required ProgressCallback onProgress,
     required StatusCallback   onStatus,
     String? titleOverride,
+    bool audioOnly = false,
   }) async {
     late Video video;
     try {
@@ -139,10 +167,12 @@ class DownloaderService {
       // Prefer muxed (video+audio in one stream) for simplicity.
       // Falls back to highest-quality muxed if separate streams require ffmpeg.
       StreamInfo streamInfo;
-      if (manifest.muxed.isNotEmpty) {
-        streamInfo = manifest.muxed.withHighestBitrate();
+      if (audioOnly) {
+        streamInfo = manifest.audioOnly.withHighestBitrate();
+      } else if (manifest.muxed.isNotEmpty) {
+        streamInfo = manifest.muxed.reduce((a, b) => 
+            a.videoResolution.height > b.videoResolution.height ? a : b);
       } else {
-        // audio-only fallback (m4a)
         streamInfo = manifest.audioOnly.withHighestBitrate();
       }
 
@@ -157,23 +187,28 @@ class DownloaderService {
       // ── Stream download via Dio with progress ────────────────────────────
       final streamUrl = streamInfo.url.toString();
 
-      await _dio.download(
+      final response = await _dio.get<Uint8List>(
         streamUrl,
-        filePath,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; YoDow/1.0)',
+          },
+        ),
         onReceiveProgress: (received, total) {
           if (total > 0) {
             onProgress(id, title, received / total * 100);
           }
         },
-        options: Options(
-          headers: {
-            'User-Agent':
-                'Mozilla/5.0 (compatible; YoDow/1.0)',
-          },
-        ),
+      );
+      final bytes = Uint8List.fromList(response.data!);
+      final savedPath = await StorageHelperService.saveFileToDownloads(
+        fileName: fileName,
+        bytes: bytes,
+        legacyDownloadPath: channelFolder,
       );
 
-      onStatus(id, DownloadStatus.complete, path: filePath);
+      onStatus(id, DownloadStatus.complete, path: savedPath);
     } catch (e) {
       onStatus(id, DownloadStatus.error);
     }

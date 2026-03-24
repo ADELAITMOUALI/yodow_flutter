@@ -59,8 +59,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     dl.fetchInfo(url);
   }
 
-  void _startDownload(DownloadProvider dl) {
-    dl.startDownload();
+  void _startDownload(DownloadProvider dl, {bool audioOnly = false}) {
+    dl.startDownload(audioOnly: audioOnly);
     _urlController.clear();
     dl.clearInfo();
     _animationController.forward(from: 0.0);
@@ -81,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       builder: (context, dl, _) {
         return Scaffold(
           backgroundColor: AppColors.background,
+          resizeToAvoidBottomInset: false,
           body: Column(
             children: [
               _buildHeader(context),
@@ -171,7 +172,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       const Icon(Icons.settings_outlined, color: Colors.white),
                   onPressed: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    PageRouteBuilder(
+                      pageBuilder: (context, animation, secondaryAnimation) => const SettingsScreen(),
+                      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                        const begin = Offset(1.0, 0.0);
+                        const end = Offset.zero;
+                        const curve = Curves.easeOutCubic;
+                        var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
+                        return SlideTransition(
+                          position: animation.drive(tween),
+                          child: child,
+                        );
+                      },
+                      transitionDuration: const Duration(milliseconds: 300),
+                      reverseTransitionDuration: const Duration(milliseconds: 300),
+                    ),
                   ),
                 ),
               ),
@@ -246,15 +261,25 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 elevation: 3,
                 shadowColor: AppColors.shadowElevated[0].color,
               ),
-              onPressed: dl.isFetching ? null : () => _onSubmit(dl),
-              child: dl.isFetching
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2.5,
-                      ),
+              onPressed: dl.isLoading ? null : () => _onSubmit(dl),
+              child: dl.isLoading
+                  ? const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        ),
+                        SizedBox(width: 12),
+                        Text(
+                          'Fetching video info...',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
                     )
                   : const Text(
                       'FETCH INFO',
@@ -380,7 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       shadowColor: AppColors.shadowElevated[0].color,
                     ),
                     onPressed:
-                        dl.isDownloading ? null : () => _startDownload(dl),
+                        dl.isDownloading ? null : () => _startDownload(dl, audioOnly: false),
                     icon: dl.isDownloading
                         ? const SizedBox(
                             width: 20,
@@ -393,6 +418,38 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         : const Icon(Icons.download_rounded),
                     label: Text(
                       dl.isDownloading ? 'DOWNLOADING…' : 'DOWNLOAD BEST QUALITY',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(color: AppColors.primary, width: 2),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: dl.isDownloading ? null : () => _startDownload(dl, audioOnly: true),
+                    icon: dl.isDownloading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              color: AppColors.primary,
+                              strokeWidth: 2.5,
+                            ),
+                          )
+                        : const Icon(Icons.music_note_rounded),
+                    label: Text(
+                      dl.isDownloading ? 'DOWNLOADING AUDIO…' : 'DOWNLOAD AUDIO ONLY',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         letterSpacing: 0.8,

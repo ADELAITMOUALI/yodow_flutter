@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../models/download_item.dart';
 import '../services/downloader_service.dart';
+import '../services/storage_helper_service.dart';
 
 class DownloadProvider extends ChangeNotifier {
   final _service = DownloaderService();
@@ -14,24 +17,40 @@ class DownloadProvider extends ChangeNotifier {
   // ── State ──────────────────────────────────────────────────────────────────
   final List<DownloadItem>  queue        = [];
   VideoInfo?                currentInfo;
-  bool                      isFetching   = false;
+  bool                      isLoading   = false;
   bool                      isDownloading = false;
   String?                   fetchError;
   String                    downloadPath = '';
+  
+  // ── Notifications ──────────────────────────────────────────────────────────
+  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
 
   // ── Init ───────────────────────────────────────────────────────────────────
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    downloadPath = prefs.getString('download_path') ?? await _defaultPath();
+    String? savedPath = prefs.getString('download_path');
+
+    if (Platform.isAndroid && savedPath != null) {
+      // Check if the saved path is in the old scoped storage directory (contains /Android/data/)
+      if (savedPath.contains('/Android/data/')) {
+        // Migrate to new path (which will be the public Downloads directory via _defaultPath)
+        downloadPath = await _defaultPath();
+        await saveDownloadPath(downloadPath); // Overwrite SharedPreferences
+        notifyListeners();
+        return;
+      }
+    }
+
+    downloadPath = savedPath ?? await _defaultPath();
     notifyListeners();
   }
 
   Future<String> _defaultPath() async {
     if (Platform.isAndroid) {
-      // Prefer external storage
-      final dirs = await getExternalStorageDirectories();
-      if (dirs != null && dirs.isNotEmpty) {
-        return '${dirs.first.path}/YoDow';
+      // Target public Downloads directory
+      final dir = await getDownloadsDirectory();
+      if (dir != null) {
+        return '${dir.path}/YoDow';
       }
     }
     final dir = await getApplicationDocumentsDirectory();
@@ -46,6 +65,14 @@ class DownloadProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> pickDownloadPath() async {
+    String? selectedDirectory = await FilePicker.platform.getDirectoryPath();
+
+    if (selectedDirectory != null) {
+      await saveDownloadPath(selectedDirectory);
+    }
+  }
+
   // ── Metadata fetch ─────────────────────────────────────────────────────────
   Future<void> fetchInfo(String url) async {
     if (!DownloaderService.isYoutubeUrl(url)) {
@@ -54,17 +81,26 @@ class DownloadProvider extends ChangeNotifier {
       return;
     }
 
-    isFetching  = true;
+    isLoading  = true;
     fetchError  = null;
     currentInfo = null;
     notifyListeners();
 
     try {
+      final id = DownloaderService.extractVideoId(url);
+      if (id == null && !DownloaderService.isPlaylistUrl(url)) {
+        throw Exception("Could not extract video ID from URL");
+      }
       currentInfo = await _service.fetchInfo(url);
     } catch (e) {
-      fetchError = e.toString().replaceFirst('Exception: ', '');
+      final errorStr = e.toString();
+      if (errorStr.contains('VideoUnplayableException') || errorStr.contains('private') || errorStr.contains('locked')) {
+        fetchError = 'This video is private or region-locked and cannot be downloaded.';
+      } else {
+        fetchError = 'Unsupported URL or video unavailable. Check the link and try again.';
+      }
     } finally {
-      isFetching = false;
+      isLoading = false;
       notifyListeners();
     }
   }
@@ -81,7 +117,7 @@ class DownloadProvider extends ChangeNotifier {
   }
 
   // ── Download ───────────────────────────────────────────────────────────────
-  Future<void> startDownload() async {
+  Future<void> startDownload({bool audioOnly = false}) async {
     final info = currentInfo;
     if (info == null || isDownloading) return;
 
@@ -96,6 +132,7 @@ class DownloadProvider extends ChangeNotifier {
       downloadPath: downloadPath,
       onProgress: _handleProgress,
       onStatus:   _handleStatus,
+      audioOnly: audioOnly,
     );
 
     isDownloading = false;
@@ -132,7 +169,35 @@ class DownloadProvider extends ChangeNotifier {
       progress: status == DownloadStatus.complete ? 100 : queue[idx].progress,
       savedPath: path,
     );
+    
+    // Show notification for completed downloads
+    if (status == DownloadStatus.complete) {
+      _showDownloadCompleteNotification(queue[idx].title);
+    }
+    
     notifyListeners();
+  }
+
+  Future<void> _showDownloadCompleteNotification(String title) async {
+    try {
+      await _notifications.show(
+        DateTime.now().millisecondsSinceEpoch,
+        'Download Complete',
+        'File "$title" has been saved to your Downloads folder.',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'download_channel',
+            'Download Notifications',
+            channelDescription: 'Notifications for download completions',
+            importance: Importance.high,
+            priority: Priority.high,
+            showWhen: false,
+          ),
+        ),
+      );
+    } catch (e) {
+      // Ignore notification errors
+    }
   }
 
   @override

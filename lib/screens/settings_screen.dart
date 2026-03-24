@@ -16,34 +16,21 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late TextEditingController _pathCtrl;
-  bool _saved = false;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final dl = context.read<DownloadProvider>();
-    _pathCtrl = TextEditingController(text: dl.downloadPath);
+    // Path watching is now handled directly in build via context.watch
   }
 
   @override
   void dispose() {
-    _pathCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _save() async {
-    final dl = context.read<DownloadProvider>();
-    await dl.saveDownloadPath(_pathCtrl.text.trim());
-    setState(() => _saved = true);
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _saved = false);
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.background,
       body: Column(
         children: [
@@ -97,56 +84,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                             const SizedBox(height: 14),
-                            TextField(
-                              controller: _pathCtrl,
-                              decoration: InputDecoration(
-                                hintText: '/storage/emulated/0/YoDow',
-                                prefixIcon: const Icon(Icons.folder_outlined, color: AppColors.primary),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none,
-                                ),
-                                filled: true,
-                                fillColor: Colors.grey[100],
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(color: AppColors.primary, width: 2),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: _saved ? AppColors.success : AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 14),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  elevation: 3,
-                                  shadowColor: AppColors.shadowElevated[0].color,
-                                ),
-                                onPressed: _save,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                            Consumer<DownloadProvider>(
+                              builder: (context, dl, child) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(_saved ? Icons.check : Icons.save,
-                                        size: 18),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      _saved ? 'SAVED!' : 'SAVE',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        letterSpacing: 1,
+                                    // Path Display (Replaces TextField)
+                                    InkWell(
+                                      onTap: dl.pickDownloadPath,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16, vertical: 14),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey[100],
+                                          borderRadius: BorderRadius.circular(12),
+                                          border: Border.all(
+                                              color: AppColors.primary, width: 1.5),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(Icons.folder_open, color: AppColors.primary),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                dl.downloadPath.isEmpty
+                                                    ? 'Tap to select download folder...'
+                                                    : dl.downloadPath,
+                                                style: TextStyle(
+                                                  color: dl.downloadPath.isEmpty
+                                                      ? Colors.grey[500]
+                                                      : Colors.black87,
+                                                  fontSize: 15,
+                                                ),
+                                              ),
+                                            ),
+                                            const Icon(Icons.edit_note, color: AppColors.primary),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+
+                                    // Select Folder Button (Replaces SAVE button)
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.primary,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(vertical: 14),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          elevation: 3,
+                                          shadowColor: AppColors.shadowElevated[0].color,
+                                        ),
+                                        onPressed: dl.pickDownloadPath,
+                                        icon: const Icon(Icons.folder, size: 18),
+                                        label: const Text(
+                                          'SELECT FOLDER',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 1,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ),
-                              ),
+                                );
+                              },
                             ),
                           ],
                         ),
