@@ -15,13 +15,16 @@ class QueueItemTile extends StatelessWidget {
       DownloadStatus.complete    => (Icons.check_circle_outline, AppColors.success, AppColors.success.withOpacity(0.1)),
       DownloadStatus.error       => (Icons.error_outline, AppColors.primary, AppColors.primary.withOpacity(0.1)),
       DownloadStatus.downloading => (Icons.downloading, AppColors.primary, AppColors.primary.withOpacity(0.1)),
+      DownloadStatus.preparing   => (Icons.hourglass_bottom, AppColors.primary, AppColors.primary.withOpacity(0.1)),
       DownloadStatus.queued      => (Icons.hourglass_empty, Colors.grey, Colors.grey.withOpacity(0.1)),
     };
 
     final progressText = switch (item.status) {
-      DownloadStatus.complete => 'Done',
-      DownloadStatus.error    => 'Error',
-      _                       => '${item.progress.toInt()}%',
+      DownloadStatus.complete  => 'Done',
+      DownloadStatus.error     => 'Error',
+      DownloadStatus.preparing => 'Preparing...',
+      DownloadStatus.queued    => 'Queued',
+      _                        => '${item.progress.toInt()}%',
     };
 
     return Row(
@@ -49,18 +52,24 @@ class QueueItemTile extends StatelessWidget {
               const SizedBox(height: 4),
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: item.progress / 100,
-                  minHeight: 5,
-                  backgroundColor: Colors.grey[200],
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    item.status == DownloadStatus.complete
-                        ? AppColors.success
-                        : item.status == DownloadStatus.error
-                            ? Colors.grey
-                            : AppColors.primary,
-                  ),
-                ),
+                child: item.status == DownloadStatus.preparing || item.status == DownloadStatus.queued
+                  ? LinearProgressIndicator(
+                      minHeight: 5,
+                      backgroundColor: Colors.grey[200],
+                      color: item.status == DownloadStatus.preparing ? AppColors.primary : Colors.grey,
+                    )
+                  : LinearProgressIndicator(
+                      value: item.progress / 100,
+                      minHeight: 5,
+                      backgroundColor: Colors.grey[200],
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        item.status == DownloadStatus.complete
+                            ? AppColors.success
+                            : item.status == DownloadStatus.error
+                                ? Colors.grey
+                                : AppColors.primary,
+                      ),
+                    ),
               ),
             ],
           ),

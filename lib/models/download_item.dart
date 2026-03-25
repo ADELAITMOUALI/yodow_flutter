@@ -1,6 +1,6 @@
 // lib/models/download_item.dart
 
-enum DownloadStatus { queued, downloading, complete, error }
+enum DownloadStatus { queued, preparing, downloading, complete, error }
 
 class DownloadItem {
   final String id;

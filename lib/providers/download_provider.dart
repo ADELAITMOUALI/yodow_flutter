@@ -159,20 +159,28 @@ class DownloadProvider extends ChangeNotifier {
 
   void _handleStatus(
     String videoId,
+    String title,
     DownloadStatus status, {
     String? path,
   }) {
     final idx = queue.indexWhere((i) => i.id == videoId);
-    if (idx < 0) return;
-    queue[idx] = queue[idx].copyWith(
-      status: status,
-      progress: status == DownloadStatus.complete ? 100 : queue[idx].progress,
-      savedPath: path,
-    );
+    if (idx < 0) {
+      queue.add(DownloadItem(
+        id: videoId,
+        title: title,
+        status: status,
+      ));
+    } else {
+      queue[idx] = queue[idx].copyWith(
+        status: status,
+        progress: status == DownloadStatus.complete ? 100 : queue[idx].progress,
+        savedPath: path,
+      );
+    }
     
     // Show notification for completed downloads
     if (status == DownloadStatus.complete) {
-      _showDownloadCompleteNotification(queue[idx].title);
+      _showDownloadCompleteNotification(title);
     }
     
     notifyListeners();

@@ -13,7 +13,7 @@ import 'package:yodow/services/storage_helper_service.dart';
 import '../models/download_item.dart';
 
 typedef ProgressCallback = void Function(String videoId, String title, double pct);
-typedef StatusCallback  = void Function(String videoId, DownloadStatus status, {String? path});
+typedef StatusCallback  = void Function(String videoId, String title, DownloadStatus status, {String? path});
 
 class DownloaderService {
   final _yt  = YoutubeExplode();
@@ -99,7 +99,7 @@ class DownloaderService {
     } else {
       final extractedId = extractVideoId(url);
       if (extractedId == null) {
-        onStatus(url, DownloadStatus.error);
+        onStatus(url, 'Unknown', DownloadStatus.error);
         return;
       }
       await _downloadSingle(
@@ -121,11 +121,16 @@ class DownloaderService {
   }) async {
     final playlistId = PlaylistId(url);
     final playlist   = await _yt.playlists.get(playlistId);
-    final videos     = await _yt.playlists.getVideos(playlistId).toList();
 
-    // Channel sub-folder
-    final folder = p.join(downloadPath, _sanitize(playlist.author));
+    // Playlist folder instead of author
+    final folder = p.join(downloadPath, _sanitize(playlist.title));
     await Directory(folder).create(recursive: true);
+
+    final videos = <Video>[];
+    await for (final video in _yt.playlists.getVideos(playlistId)) {
+      videos.add(video);
+      onStatus(video.id.value, video.title, DownloadStatus.preparing);
+    }
 
     for (final video in videos) {
       await _downloadSingle(
@@ -151,14 +156,14 @@ class DownloaderService {
     try {
       video = await _yt.videos.get(videoId);
     } catch (e) {
-      onStatus(videoId.value, DownloadStatus.error);
+      onStatus(videoId.value, 'Unknown', DownloadStatus.error);
       return;
     }
 
     final title = titleOverride ?? video.title;
     final id    = videoId.value;
 
-    onStatus(id, DownloadStatus.downloading);
+    onStatus(id, title, DownloadStatus.preparing);
 
     try {
       // ── Get stream manifest ──────────────────────────────────────────────
@@ -208,9 +213,9 @@ class DownloaderService {
         legacyDownloadPath: channelFolder,
       );
 
-      onStatus(id, DownloadStatus.complete, path: savedPath);
+      onStatus(id, title, DownloadStatus.complete, path: savedPath);
     } catch (e) {
-      onStatus(id, DownloadStatus.error);
+      onStatus(id, title, DownloadStatus.error);
     }
   }
 
